@@ -25,6 +25,7 @@ Item {
   property int unlockMinutes: 5
   property bool unlocked: true
   property double unlockedUntil: 0
+  property var stars: []
 
   property var credentials: []
   property var categories: []
@@ -224,6 +225,24 @@ Item {
     if (String(root.gitAuto) === "On") autoPushTimer.restart()
   }
 
+  // Favorites are a widget-local marker, never written to the vault.
+  readonly property string starsPath: Quickshell.env("HOME") + "/.local/state/omarchy/pass-widget-stars.json"
+
+  function isStarred(service) {
+    return root.stars.indexOf(String(service)) !== -1
+  }
+
+  function toggleStar(service) {
+    var s = String(service || "")
+    if (s === "") return
+    var a = root.stars.slice()
+    var i = a.indexOf(s)
+    if (i === -1) a.push(s)
+    else a.splice(i, 1)
+    root.stars = a
+    starsFile.setText(JSON.stringify(a, null, 0) + "\n")
+  }
+
   // Require the system password when enabled, except within the grace window
   // started by a successful unlock.
   function lockNow() {
@@ -385,6 +404,24 @@ Item {
       }
       root.pinCheckResult(ok)
     }
+  }
+
+  FileView {
+    id: starsFile
+    path: root.starsPath
+    watchChanges: true
+    atomicWrites: true
+    printErrors: false
+    onLoaded: {
+      try {
+        var a = JSON.parse(text())
+        root.stars = Array.isArray(a) ? a : []
+      } catch (e) {
+        root.stars = []
+      }
+    }
+    onLoadFailed: root.stars = []
+    onFileChanged: reload()
   }
 
   Process {

@@ -34,13 +34,28 @@ Item {
   property bool importOpen: false
   property bool syncOpen: false
   property int tick: 0
+  property bool starredOnly: false
   property string pinBuffer: ""
   property string pinError: ""
+  readonly property bool selectedStarred: selected !== null && service !== null && service.isStarred(selected.service)
+  readonly property int starredCount: {
+    var stars = service ? service.stars : []
+    var list = service ? service.credentials : []
+    var n = 0
+    for (var i = 0; i < list.length; i++) if (stars.indexOf(list[i].service) !== -1) n++
+    return n
+  }
   readonly property bool pinLocked: service !== null && String(service.requirePin) === "On" && !service.unlocked
   property string revealedPassword: ""
   property string revealService: ""
 
-  readonly property var entries: Parse.filter(root.service ? root.service.credentials : [], root.query, root.sortMode)
+  readonly property var entries: {
+    var list = root.service ? root.service.credentials : []
+    // Depend on the stars array so the list re-evaluates when it changes.
+    var stars = root.service ? root.service.stars : []
+    if (root.starredOnly) list = list.filter(function (e) { return stars.indexOf(e.service) !== -1 })
+    return Parse.filter(list, root.query, root.sortMode)
+  }
   readonly property var selected: (entries.length > 0 && selectedIndex >= 0 && selectedIndex < entries.length) ? entries[selectedIndex] : null
 
   readonly property var detailRows: {
@@ -143,6 +158,11 @@ Item {
   function openSelectedUrl() {
     if (!selected || !service) return
     service.openUrl(selected.url)
+  }
+
+  function toggleStarSelected() {
+    if (!selected || !service) return
+    service.toggleStar(selected.service)
   }
 
   function generate() {
@@ -274,6 +294,11 @@ Item {
       else if (event.key === Qt.Key_I) { openImport(); event.accepted = true }
       else if (event.key === Qt.Key_P) { openSync(); event.accepted = true }
       else if (event.key === Qt.Key_L) { if (service) service.lockNow(); event.accepted = true }
+      else if (event.key === Qt.Key_F) {
+        if (event.modifiers & Qt.ShiftModifier) root.starredOnly = !root.starredOnly
+        else toggleStarSelected()
+        event.accepted = true
+      }
     } else if (event.text === "?") {
       showHelp = true; event.accepted = true
     } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
@@ -409,9 +434,31 @@ Item {
               leftPadding: Style.space(12)
               topPadding: Style.space(4)
               text: "All  (" + (root.service ? root.service.credentials.length : 0) + ")"
-              color: root.fg
+              color: (!root.starredOnly && root.query === "") ? Color.accent : root.fg
+              opacity: (!root.starredOnly && root.query === "") ? 1 : 0.8
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.starredOnly = false; root.query = ""; root.cursorActive = true }
+              }
+            }
+
+            Text {
+              width: parent.width
+              leftPadding: Style.space(12)
+              topPadding: Style.space(4)
+              text: "\uF005  Starred  (" + root.starredCount + ")"
+              color: root.starredOnly ? Color.accent : root.fg
+              opacity: root.starredOnly ? 1 : 0.8
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.starredOnly = true; root.query = ""; root.cursorActive = true }
+              }
             }
 
             Repeater {
@@ -422,14 +469,15 @@ Item {
                 leftPadding: Style.space(12)
                 topPadding: Style.space(4)
                 text: modelData
-                color: root.fg
-                opacity: 0.8
+                color: (!root.starredOnly && root.query === String(modelData)) ? Color.accent : root.fg
+                opacity: (!root.starredOnly && root.query === String(modelData)) ? 1 : 0.8
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.body
                 elide: Text.ElideRight
                 MouseArea {
                   anchors.fill: parent
-                  onClicked: { root.query = String(modelData); root.cursorActive = true }
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { root.starredOnly = false; root.query = String(modelData); root.cursorActive = true }
                 }
               }
             }
@@ -509,6 +557,15 @@ Item {
                 }
 
                 Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: root.service !== null && root.service.isStarred(rowItem.modelData.service)
+                  text: "\uF005"
+                  color: Color.accent
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+
+                Text {
                   id: badge
                   anchors.verticalCenter: parent.verticalCenter
                   visible: rowItem.modelData.hasTotp
@@ -545,9 +602,13 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             visible: root.entries.length === 0
             wrapMode: Text.WordWrap
-            text: root.service && root.service.state === "ready" && root.query !== ""
-              ? "No matches for “" + root.query + "”"
-              : (root.service && root.service.state === "ready" ? "Your vault is empty" : "")
+            text: {
+              if (!root.service || root.service.state !== "ready") return ""
+              if (root.starredOnly && root.starredCount === 0) return "No starred credentials yet — press Ctrl+F to star one"
+              if (root.query !== "") return "No matches for “" + root.query + "”"
+              if (root.starredOnly) return "No starred credentials match"
+              return "Your vault is empty"
+            }
             color: root.fg
             opacity: 0.6
             font.family: root.fontFamily
@@ -573,13 +634,33 @@ Item {
             anchors.leftMargin: Style.space(12)
             spacing: Style.space(6)
 
-            Text {
+            Row {
               width: parent.width
-              text: root.selected ? root.selected.service : "Select a credential"
-              color: root.fg
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.heading
-              elide: Text.ElideRight
+              spacing: Style.space(8)
+              Text {
+                width: parent.width - starToggle.width - Style.space(8)
+                text: root.selected ? root.selected.service : "Select a credential"
+                color: root.fg
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.heading
+                elide: Text.ElideRight
+              }
+              Text {
+                id: starToggle
+                visible: root.selected !== null
+                text: root.selectedStarred ? "\uF005 Starred" : "\uF006 Star"
+                color: root.selectedStarred ? Color.accent : root.fg
+                opacity: root.selectedStarred ? 1 : 0.6
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                anchors.verticalCenter: parent.verticalCenter
+                MouseArea {
+                  anchors.fill: parent
+                  anchors.margins: -Style.space(4)
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.toggleStarSelected()
+                }
+              }
             }
 
             Row {
@@ -793,7 +874,7 @@ Item {
 
       Text {
         anchors.left: parent.left
-        text: "Enter copy · ⇧Enter user · ^Enter TOTP · ^O open · ^E edit · ^N new · ^I import · ^P sync · ^L lock · Del remove · ^G gen · Tab sort · ? help"
+        text: "Enter copy · ⇧Enter user · ^Enter TOTP · ^O open · ^F star · ^⇧F starred only · ^E edit · ^N new · ^I import · ^P sync · ^L lock · Del remove · ^G gen · Tab sort · ? help"
         color: root.fg
         opacity: 0.45
         font.family: root.fontFamily
@@ -939,7 +1020,7 @@ Item {
         opacity: 0.85
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
-        text: "Type to search · ↑/↓ move · Enter copy password · Shift+Enter username · Ctrl+Enter TOTP · Ctrl+O open URL · Ctrl+E edit · Ctrl+N new · Ctrl+I import · Ctrl+P git sync · Ctrl+L lock · Delete remove · Ctrl+G generate · Ctrl+R refresh · Ctrl+S reveal · Tab sort · Esc back"
+        text: "Type to search · ↑/↓ move · Enter copy password · Shift+Enter username · Ctrl+Enter TOTP · Ctrl+O open URL · Ctrl+F star · Ctrl+Shift+F starred only · Ctrl+E edit · Ctrl+N new · Ctrl+I import · Ctrl+P git sync · Ctrl+L lock · Delete remove · Ctrl+G generate · Ctrl+R refresh · Ctrl+S reveal · Tab sort · Esc back"
       }
     }
   }

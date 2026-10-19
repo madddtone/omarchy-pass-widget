@@ -10,7 +10,8 @@ two surfaces:
 - a **fullscreen vault browser** summoned by keybinding,
 
 both keyboard-first, with search, copy, TOTP, a password generator, add/edit,
-CSV import, and optional **GitHub git-sync** of the encrypted vault.
+starred favorites, CSV import, and optional **GitHub git-sync** of the
+encrypted vault.
 
 ```
 ┌─ Pass ───────────────────────────────────────────────────────┐
@@ -62,6 +63,8 @@ browser.
 | `Shift+Enter` | copy username |
 | `Ctrl+Enter` | copy TOTP code |
 | `Ctrl+O` | open URL in browser |
+| `Ctrl+F` | star / unstar the selected credential |
+| `Ctrl+Shift+F` | show only starred (or click "Starred" in the sidebar) |
 | `Ctrl+S` | reveal / hide password |
 | `Ctrl+E` | edit selected |
 | `Ctrl+N` | new credential |
@@ -72,6 +75,15 @@ browser.
 | `Delete` | delete selected |
 | `Tab` | toggle sort (recent / A–Z) |
 | `R`/`Esc` | refresh / back |
+
+## Starred favorites
+
+`Ctrl+F` stars the selected credential; the sidebar gains a **Starred** filter
+(`Ctrl+Shift+F`) listing only those. Stars are a widget-local marker stored in
+`~/.local/state/omarchy/pass-widget-stars.json` — they are **not** written to the
+vault, so they never appear in exports and don't require editing the entry.
+(That's why favorites are stars rather than a category: categories are vault
+data.)
 
 ## Import
 
